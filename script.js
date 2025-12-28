@@ -207,6 +207,24 @@ const categoryFilter = document.getElementById('categoryFilter');
 const searchInput = document.getElementById('searchInput');
 const cardGrid = document.getElementById('cardGrid');
 
+// 繁體中文轉換
+const converter = window?.OpenCC?.Converter({ from: 'cn', to: 'twp' });
+const fallbackMap = {
+    '汉': '漢', '龙': '龍', '马': '馬', '们': '們', '国': '國', '广': '廣', '后': '後', '台': '臺',
+    '里': '裡', '复': '複', '头': '頭', '当': '當', '发': '發', '于': '於', '间': '間'
+};
+const toTraditional = (text = '') => {
+    if (!text) return text;
+    try {
+        if (converter) return converter(text);
+    } catch (err) {
+        console.warn('OpenCC unavailable, using fallback', err);
+    }
+    return text.replace(/./g, ch => fallbackMap[ch] || ch);
+};
+
+const getCurrentLang = () => localStorage.getItem('language') || 'zh';
+
 // 分页相关元素
 const pagination = document.getElementById('pagination');
 const paginationInfo = document.getElementById('paginationInfo');
@@ -221,17 +239,24 @@ let itemsPerPage = 12;
 
 // 生成卡片HTML
 function createCard(item) {
+    const lang = getCurrentLang();
+    const localizedTitle = lang === 'en' ? item.title : toTraditional(item.title);
+    const localizedPrompt = lang === 'en' ? item.prompt : toTraditional(item.prompt);
+    const localizedTags = lang === 'en' ? item.tags : item.tags.map(toTraditional);
+    const viewLabel = lang === 'en' ? '👁️ View Details' : '👁️ 查看詳情';
+    const copyLabel = lang === 'en' ? '📄 Original' : '📄 原文';
+
     return `
         <div class="card" data-category="${item.category}" data-id="${item.id}">
             <div class="card-badge">#${item.id}</div>
-            <div class="card-img"><img src="${item.img}" alt="${item.title}" loading="lazy"></div>
+            <div class="card-img"><img src="${item.img}" alt="${localizedTitle}" loading="lazy"></div>
             <div class="card-body">
-                <h3>${item.title}</h3>
+                <h3>${localizedTitle}</h3>
                 <p class="card-author">👤 ${item.author}</p>
-                <div class="card-tags">${item.tags.map(t => `<span>${t}</span>`).join('')}</div>
+                <div class="card-tags">${localizedTags.map(t => `<span>${t}</span>`).join('')}</div>
                 <div class="card-actions">
-                    <button class="btn-sm btn-view" data-prompt="${item.prompt.replace(/"/g, '&quot;')}">👁️ 查看详情</button>
-                    <button class="btn-sm btn-copy">📄 原文</button>
+                    <button class="btn-sm btn-view" data-prompt="${localizedPrompt.replace(/"/g, '&quot;')}">${viewLabel}</button>
+                    <button class="btn-sm btn-copy">${copyLabel}</button>
                 </div>
             </div>
         </div>
@@ -268,10 +293,10 @@ function renderCards() {
 // 更新分页控件
 function updatePagination(totalItems, totalPages, startItem, endItem) {
     // 更新信息显示
-    const currentLang = localStorage.getItem('language') || 'zh';
+    const currentLang = getCurrentLang();
     const infoText = currentLang === 'en'
         ? `Showing ${startItem}-${endItem} of ${totalItems} cases`
-        : `显示 ${startItem}-${endItem} / 共 ${totalItems} 个案例`;
+        : toTraditional(`显示 ${startItem}-${endItem} / 共 ${totalItems} 个案例`);
     paginationInfo.textContent = infoText;
 
     // 更新按钮状态
@@ -352,8 +377,8 @@ function bindCardEvents() {
         btn.addEventListener('click', function() {
             const viewBtn = this.closest('.card').querySelector('.btn-view');
             navigator.clipboard.writeText(viewBtn.dataset.prompt).then(() => {
-                const currentLang = localStorage.getItem('language') || 'zh';
-                this.textContent = currentLang === 'en' ? '✓ Copied' : '✓ 已复制';
+                const currentLang = getCurrentLang();
+                this.textContent = currentLang === 'en' ? '✓ Copied' : '✓ 已複製';
                 setTimeout(() => {
                     this.textContent = currentLang === 'en' ? '📄 Original' : '📄 原文';
                 }, 2000);
@@ -434,13 +459,13 @@ function closeModal() {
 copyPrompt?.addEventListener('click', async () => {
     try {
         await navigator.clipboard.writeText(modalPrompt.textContent);
-        const currentLang = localStorage.getItem('language') || 'zh';
-        copyPrompt.textContent = currentLang === 'en' ? '✓ Copied' : '✓ 已复制';
+        const currentLang = getCurrentLang();
+        copyPrompt.textContent = currentLang === 'en' ? '✓ Copied' : '✓ 已複製';
         setTimeout(() => {
-            copyPrompt.textContent = currentLang === 'en' ? '📋 Copy Prompt' : '📋 复制提示词';
+            copyPrompt.textContent = currentLang === 'en' ? '📋 Copy Prompt' : '📋 複製提示詞';
         }, 2000);
     } catch (err) {
-        alert(currentLang === 'en' ? 'Copy failed' : '复制失败');
+        alert(getCurrentLang() === 'en' ? 'Copy failed' : '複製失敗');
     }
 });
 
@@ -484,29 +509,34 @@ class LanguageThemeManager {
 
     setLanguage(lang) {
         this.currentLang = lang;
-        document.documentElement.lang = lang === 'en' ? 'en-US' : 'zh-CN';
+        document.documentElement.lang = lang === 'en' ? 'en-US' : 'zh-TW';
         document.documentElement.setAttribute('data-lang', lang);
 
         // 更新按钮文本
         const langBtn = document.getElementById('langBtn');
         if (langBtn) {
-            langBtn.textContent = lang === 'en' ? 'English ▼' : '中文 ▼';
+            langBtn.textContent = lang === 'en' ? 'English ▼' : '繁體中文 ▼';
         }
 
         // 更新所有带有 data-zh 和 data-en 的元素
         document.querySelectorAll('[data-zh][data-en]').forEach(element => {
-            element.textContent = element.getAttribute(`data-${lang}`);
+            const text = element.getAttribute(`data-${lang}`);
+            element.textContent = lang === 'en' ? text : toTraditional(text);
         });
 
         // 更新 placeholder
         document.querySelectorAll('[data-zh-placeholder][data-en-placeholder]').forEach(element => {
-            element.placeholder = element.getAttribute(`data-${lang}-placeholder`);
+            const text = element.getAttribute(`data-${lang}-placeholder`);
+            element.placeholder = lang === 'en' ? text : toTraditional(text);
         });
 
         // 更新 option 文本
         document.querySelectorAll('option[data-zh][data-en]').forEach(option => {
-            option.textContent = option.getAttribute(`data-${lang}`);
+            const text = option.getAttribute(`data-${lang}`);
+            option.textContent = lang === 'en' ? text : toTraditional(text);
         });
+
+        renderCards();
 
         localStorage.setItem('language', lang);
     }
@@ -557,7 +587,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (copyTemplateBtn) {
         copyTemplateBtn.addEventListener('click', function() {
-            const templateText = `**案例标题：** 简要描述案例内容
+            const templateText = toTraditional(`**案例标题：** 简要描述案例内容
 
 **分类：** [角色一致性/翻译上色/海报设计/游戏设计/UI设计/产品渲染/IP创作/古风创作/信息图表/风格转换/场景编辑/视觉设计]
 
@@ -565,21 +595,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
 **效果图片：** 效果图片链接或附件
 
-**说明：** （可选）案例的特殊说明或技巧分享`;
+**说明：** （可选）案例的特殊说明或技巧分享`);
 
             navigator.clipboard.writeText(templateText).then(function() {
                 const originalText = copyTemplateBtn.textContent;
-                copyTemplateBtn.textContent = copyTemplateBtn.getAttribute('data-zh') === '📋 复制模板' ? '✅ 已复制!' : '✅ Copied!';
+                copyTemplateBtn.textContent = copyTemplateBtn.getAttribute('data-zh') === '📋 复制模板' ? '✅ 已複製!' : '✅ Copied!';
 
                 setTimeout(function() {
                     copyTemplateBtn.textContent = originalText;
                 }, 2000);
             }).catch(function(err) {
-                console.error('复制失败:', err);
-                alert('复制失败，请手动复制模板内容');
+                console.error('複製失敗:', err);
+                alert('複製失敗，請手動複製模板內容');
             });
         });
     }
 });
 
-console.log(`🍌 Awesome Nano Banana Pro Images 已加载 ${casesData.length} 个案例!`);
+console.log(`🍌 Awesome Nano Banana Pro Images 已載入 ${casesData.length} 個案例!`);
